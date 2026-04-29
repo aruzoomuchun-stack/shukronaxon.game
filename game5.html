@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CYBER 14D: FINAL STABLE</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #0b0e14; font-family: 'Orbitron', sans-serif; }
+        #hud { 
+            position: absolute; bottom: 30px; left: 30px; color: #e0e0e0; 
+            background: rgba(20, 25, 35, 0.9); padding: 20px; border-radius: 10px; 
+            border-left: 5px solid #4a9eff; backdrop-filter: blur(10px); z-index: 10;
+        }
+        #hp-bar { width: 200px; height: 10px; background: #1a1f26; border-radius: 5px; margin-top: 10px; overflow: hidden; }
+        #hp-fill { width: 100%; height: 100%; background: #4a9eff; box-shadow: 0 0 15px #4a9eff; transition: 0.3s; }
+        #crosshair {
+            position: fixed; top: 50%; left: 50%; width: 24px; height: 24px;
+            border: 2px solid #4a9eff; transform: translate(-50%, -50%); border-radius: 50%;
+            pointer-events: none;
+        }
+        #overlay { 
+            position: fixed; width: 100%; height: 100%; background: #0b0e14;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 1000; color: #4a9eff;
+        }
+        .btn { padding: 15px 60px; background: #4a9eff; color: #0b0e14; border: none; font-size: 20px; font-weight: 900; cursor: pointer; border-radius: 5px; text-transform: uppercase; }
+    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<div id="overlay">
+    <h1 style="font-size: 50px; margin: 0; letter-spacing: 10px;">CYBER 14D</h1>
+    <p>STABLE ENGINE | CLEAR VISION</p>
+    <button class="btn" onclick="initGame()">START MISSION</button>
+</div>
+
+<div id="crosshair"></div>
+<div id="hud">
+    SYSTEM HEALTH
+    <div id="hp-bar"><div id="hp-fill"></div></div>
+    <div style="margin-top: 10px; font-size: 14px; letter-spacing: 1px;">
+        LVL: <span id="lvl">1</span> | KILLS: <span id="kills">0</span>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script>
+let scene, camera, renderer, clock, gun;
+let bots = [], obstacles = [], squad = [], keys = {};
+let playerHP = 100, kills = 0, level = 1;
+const MAIN_COLOR = 0x4a9eff;
+
+function initGame() {
+    document.getElementById('overlay').style.display = 'none';
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0e14);
+    // Tuman masofasi oshirildi, qop-qorong'u bo'lib qolmaydi
+    scene.fog = new THREE.Fog(0x0b0e14, 1, 300);
+    
+    camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.rotation.order = 'YXZ'; // Kursor qiyshayishini yo'qotadi
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+    document.body.appendChild(renderer.domElement);
+
+    // Chiroqlar (Skrinshotingizdagi zulmatni yo'qotadi)
+    const amb = new THREE.AmbientLight(0xffffff, 0.5);
+    scene.add(amb);
+    const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+    sun.position.set(50, 100, 50);
+    scene.add(sun);
+
+    createMap();
+    createWeapon();
+    spawnSquad(2);
+    spawnEnemies(10);
+
+    document.body.requestPointerLock();
+    window.onkeydown = e => keys[e.code] = true;
+    window.onkeyup = e => keys[e.code] = false;
+    window.onmousedown = shoot;
+
+    clock = new THREE.Clock();
+    animate();
+}
+
+function createMap() {
+    // Pol
+    const grid = new THREE.GridHelper(1000, 100, MAIN_COLOR, 0x1a1f26);
+    scene.add(grid);
+
+    const mat = new THREE.MeshStandardMaterial({ color: 0x1a1f26, metalness: 0.7, roughness: 0.2 });
+    const neonMat = new THREE.MeshBasicMaterial({ color: MAIN_COLOR });
+
+    // Binolar va Uychalar qurish
+    for(let i=0; i<50; i++) {
+        const isHouse = Math.random() > 0.6;
+        const h = isHouse ? 10 : Math.random() * 40 + 10;
+        const w = isHouse ? 20 : 12;
+
+        const group = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), mat);
+        
+        // Dekorativ neon chiziq (Uycha ko'rinishini beradi)
+        const deco = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.5, w + 0.2), neonMat);
+        deco.position.y = h/2 - 0.5;
+        
+        group.add(body, deco);
+        group.position.set(Math.random()*600-300, h/2, Math.random()*600-300);
+        scene.add(group);
+        obstacles.push(new THREE.Box3().setFromObject(group));
+    }
+}
+
+function createWeapon() {
+    gun = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.15, 0.7), new THREE.MeshStandardMaterial({color: 0x000}));
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 0.5), new THREE.MeshBasicMaterial({color: MAIN_COLOR}));
+    rail.position.set(0, 0.08, -0.1);
+    gun.add(rail);
+    gun.position.set(0.35, -0.35, -0.6);
+    camera.add(gun);
+    scene.add(camera);
+}
+
+function spawnSquad(n) {
+    for(let i=0; i<n; i++) {
+        const s = new THREE.Mesh(new THREE.OctahedronGeometry(0.5), new THREE.MeshBasicMaterial({color: MAIN_COLOR, wireframe: true}));
+        scene.add(s);
+        squad.push({ mesh: s, offset: new THREE.Vector3(Math.random()*10-5, 3.5, Math.random()*10-5) });
+    }
+}
+
+function spawnEnemies(n) {
+    for(let i=0; i<n; i++) {
+        const bot = new THREE.Group();
+        const bBody = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3, 1.5), new THREE.MeshStandardMaterial({color: 0xff0044}));
+        const bEye = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.3, 0.2), new THREE.MeshBasicMaterial({color: 0xffffff}));
+        bEye.position.set(0, 1, 0.7);
+        bot.add(bBody, bEye);
+        bot.position.set(Math.random()*400-200, 1.5, Math.random()*400-200);
+        scene.add(bot);
+        bots.push({mesh: bot, hp: 100, alive: true});
+    }
+}
+
+function shoot() {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera({x:0, y:0}, camera);
+    const targets = bots.filter(b => b.alive).map(b => b.mesh);
+    const intersects = ray.intersectObjects(targets, true);
+
+    if(intersects.length > 0) {
+        let obj = intersects[0].object;
+        while(obj.parent && obj.parent !== scene) obj = obj.parent;
+        const b = bots.find(bt => bt.mesh === obj);
+        if(b) {
+            b.hp -= 50;
+            if(b.hp <= 0) {
+                scene.remove(b.mesh); b.alive = false;
+                kills++; document.getElementById('kills').innerText = kills;
+                if(kills % 10 === 0) { level++; document.getElementById('lvl').innerText = level; spawnEnemies(5); }
+            }
+        }
+    }
+}
+
+function animate() {
+    requestAnimationFrame(animate);
+    if(document.pointerLockElement) {
+        const speed = 0.4;
+        const oldPos = camera.position.clone();
+
+        if(keys['KeyW']) camera.translateZ(-speed);
+        if(keys['KeyS']) camera.translateZ(speed);
+        if(keys['KeyA']) camera.translateX(-speed);
+        if(keys['KeyD']) camera.translateX(speed);
+        
+        camera.position.y = 2;
+
+        // Devordan o'ta olmaslik (Fizika)
+        const pBox = new THREE.Box3().setFromCenterAndSize(camera.position, new THREE.Vector3(2, 4, 2));
+        for(let box of obstacles) {
+            if(pBox.intersectsBox(box)) { camera.position.copy(oldPos); break; }
+        }
+
+        // Squad
+        squad.forEach(s => {
+            const tPos = camera.position.clone().add(s.offset.clone().applyQuaternion(camera.quaternion));
+            s.mesh.position.lerp(tPos, 0.05);
+            s.mesh.rotation.x += 0.02;
+        });
+
+        // Robotlar
+        bots.forEach(b => {
+            if(b.alive) {
+                b.mesh.lookAt(camera.position.x, 1.5, camera.position.z);
+                if(b.mesh.position.distanceTo(camera.position) > 5) b.mesh.translateZ(0.25);
+                else {
+                    playerHP -= 0.2;
+                    document.getElementById('hp-fill').style.width = playerHP + "%";
+                }
+            }
+        });
+
+        if(playerHP <= 0) location.reload();
+    }
+    renderer.render(scene, camera);
+}
+
+window.onmousemove = e => {
+    if(document.pointerLockElement) {
+        camera.rotation.y -= e.movementX * 0.002;
+        let nX = camera.rotation.x - e.movementY * 0.002;
+        camera.rotation.x = Math.max(-1.4, Math.min(1.4, nX));
+    }
+};
+
+window.onresize = () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+};
+</script>
+</body>
+</html>
